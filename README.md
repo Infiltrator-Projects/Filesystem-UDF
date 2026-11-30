@@ -20,11 +20,11 @@ Mutation, formatting, check/repair and DEFRAG map/plan/execute/verify/recover re
 
 ## 5. Build, installation and release
 
-The target installation is `/System/Filesystems/UDF.so` and `/System/Resources/Documentation/Filesystem-UDF.pdf`. Neither file is currently distributed as a release. For development, check out the pinned Libraries revision shown in CI, then run `make carrier` (or the exact CI build steps for UDF). The intended release remains a portable amd64 DEB and CPU-native source-first RUN, with GitHub's automatic source archive.
+The target installation is `/System/Filesystems/UDF.so` and `/System/Resources/Documentation/Filesystem-UDF.pdf`. For development, check out the pinned Libraries revision shown in CI and run `make carrier` and `make check`. The published runtime assets are linked above.
 
 ## 6. Qualification and limitations
 
-Exact tested source [e2faadccedd5](https://github.com/Infiltrator-Projects/Filesystem-UDF/commit/e2faadccedd561e152c2fa37e7856628ed7bfab1); [passing provider CI 45955129622](https://github.com/Infiltrator-Projects/Filesystem-UDF/actions/runs/45955129622). Single physical partition, descriptor checksums and CRCs, closed integrity, Unicode names, FE/EFE, short/long/inline allocation descriptors, continuation extents, sparse data and symbolic links. Independent genisoimage UDF 1.02 media and alternate-descriptor test overlays passed. Other revisions and partition map types are not independently qualified; signed firmware boot is pending. Formatting, writes, repair, defragmentation and release remain unqualified.
+Exact tested source [e2faadccedd5](https://github.com/Infiltrator-Projects/Filesystem-UDF/commit/e2faadccedd561e152c2fa37e7856628ed7bfab1); [passing provider CI 45955129622](https://github.com/Infiltrator-Projects/Filesystem-UDF/actions/runs/45955129622). Single physical partition, descriptor checksums and CRCs, closed integrity, Unicode names, FE/EFE, short/long/inline allocation descriptors, continuation extents, sparse data and symbolic links. Independent genisoimage UDF 1.02 media and alternate-descriptor test overlays passed. Other revisions and partition map types are not independently qualified; signed firmware boot is pending. Formatting, writes, repair and defragmentation remain unqualified.
 
 ## 7. Technical references and provenance
 
