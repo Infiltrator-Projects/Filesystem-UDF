@@ -1,8 +1,10 @@
 # Filesystem-UDF
 
+[v0.1.0 runtime release](https://github.com/Infiltrator-Projects/Filesystem-UDF/releases/tag/v0.1.0) is published with the amd64 DEB and native RUN. Published release scope is distinct from subsequent main-branch changes and further qualification.
+
 ## 1. Purpose and format scope
 
-Universal Disk Format (UDF), based on ECMA-167. This repository is the designated independent implementation home for InfiltratorOS. **Independent read-only Common V2 development provider. No released installable package yet.**
+Universal Disk Format (UDF), based on ECMA-167. This repository is the designated independent implementation home for InfiltratorOS. **Independent read-only Common V2 development provider. v0.1.0 runtime release published.**
 
 ## 2. On-disk architecture and invariants
 
@@ -35,4 +37,4 @@ Exact tested source [e2faadccedd5](https://github.com/Infiltrator-Projects/Files
 - [Project philosophy](docs/PHILOSOPHY.md)
 - [Common ABI](https://github.com/Infiltrator-Projects/Libraries)
 
-Preserve inherited notices and licences on source extraction; new project-authored code uses GPL-3.0-or-later. The [technical reference](docs/UDF-TECHNICAL-REFERENCE.md) expands original-format research. The PDF preserves both older documents as historical appendices; installation remains pending. Central code or test results are not evidence of an independent provider.
+Preserve inherited notices and licences on source extraction; new project-authored code uses GPL-3.0-or-later. The [technical reference](docs/UDF-TECHNICAL-REFERENCE.md) expands original-format research. The PDF preserves both older documents as historical appendices; published runtime and additional qualification are recorded separately. Central code or test results are not evidence of an independent provider.
