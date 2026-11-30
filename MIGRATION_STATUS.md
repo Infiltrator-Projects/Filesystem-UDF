@@ -12,4 +12,4 @@ mounting a kernel filesystem. Other UDF revisions and descriptor
 variants require separate qualification. Virtual/sparable/metadata
 partition maps, multiple partitions, VAT, writable or open integrity
 state recovery, full ownership reconciliation, formatting, mutation,
-defragmentation and release are outstanding.
+defragmentation remain outstanding. [Published v0.1.0](https://github.com/Infiltrator-Projects/Filesystem-UDF/releases/tag/v0.1.0) contains the amd64 DEB and native RUN; further capability qualification remains separate.
