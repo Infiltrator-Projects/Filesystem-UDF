@@ -447,8 +447,10 @@ WRAP(readlink_path,(void *p,const char *s,char *b,uint32_t c,uint32_t *n),link_i
 #include "format.h"
 #include "offline.h"
 #include "write.h"
+#include "relocate.h"
 static const IfsFsDefragOpsV2 defrag={
-    .header={2,sizeof(defrag),IFS_FS_GROUP_DEFRAG,0,IFS_FS_DEFRAG_MAP|IFS_FS_DEFRAG_RECOVER},
+    .header={2,sizeof(defrag),IFS_FS_GROUP_DEFRAG,0,IFS_FS_DEFRAG_ALL},
+    .plan=plan_moves,.execute=execute_moves,.verify=verify_moves,.release_plan=release_moves,
     .map=extents,.recover=recover};
 static const IfsFsCoreOpsV2 core={.header={2,sizeof(core),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_PROBE|IFS_FS_CORE_MOUNT|IFS_FS_CORE_STAT|IFS_FS_CORE_LIST|IFS_FS_CORE_READ|IFS_FS_CORE_CREATE|IFS_FS_CORE_WRITE},.create=create_file,.write=write_file,.probe=probe,.mount=mount,.unmount=unmount,.stat=stat_path,.directory_entry=list_path,.read=read_path};
 static const IfsFsVolumeOpsV2 volume={.header={2,sizeof(volume),IFS_FS_GROUP_VOLUME,0,IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_LABEL_GET|IFS_FS_VOLUME_FORMAT|IFS_FS_VOLUME_SYNC|IFS_FS_VOLUME_CHECK},.sync=sync_fs,.check=check_fs,.format=format,.query=query,.label=label_path};
