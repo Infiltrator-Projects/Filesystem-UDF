@@ -12,7 +12,7 @@ BASE = -std=c11 -Wall -Wextra -Werror -I$(COMMON_INCLUDE)
 SRC = native/filesystems/udf/udf.c
 .PHONY: all check clean
 all: build/UDF.so
-build/UDF.so: $(SRC) native/filesystems/udf/format.h Makefile $(BYTE_OBJECT)
+build/UDF.so: $(SRC) native/filesystems/udf/format.h native/filesystems/udf/offline.h Makefile $(BYTE_OBJECT)
 	mkdir -p build
 	$(CC) $(BASE) $(CFLAGS) -fPIC -fvisibility=hidden -shared $(MODULE_FLAGS) -o $@ $< $(BYTE_OBJECT)
 ifeq ($(findstring -fsanitize=,$(CFLAGS)),)

@@ -19,6 +19,7 @@ typedef struct {
     uint16_t revision,partition;
     char label[256];uint32_t label_bytes;
     uintptr_t token;
+    unsigned open;uint8_t *bits,lvid[2048];void *plan;
 } Volume;
 typedef struct {uint32_t id,type,ad,offset,length;uint64_t bytes;uint8_t raw[MAX_BLOCK];} Node;
 typedef struct {Node node;uint32_t length;char name[MAX_NAME+1];} Entry;
@@ -159,7 +160,9 @@ static int integrity(Volume *v,const Layout *x)
         if(le32(raw+32)||le32(raw+72)!=1)return IFS_FS_UNSUPPORTED;
         uint32_t free=le32(raw+80),size=le32(raw+84);
         if(size!=v->length||free>size)return IFS_FS_UNSUPPORTED;
-        if(le32(raw+28)!=1){have=0;continue;}
+        v->open=le32(raw+28)!=1;
+        if(v->open&&(le32(raw+28)!=0||v->host.capabilities&IFS_FS_HOST_READ_ONLY||
+           x->revision!=0x102||x->access!=4)){have=0;continue;}
         v->free_blocks=free;have=1;
     }
     return have?IFS_FS_OK:IFS_FS_UNSUPPORTED;
@@ -338,20 +341,36 @@ static void info(const Volume *v,IfsFsVolumeInfoV2 *o)
 .block_bytes=v->block,.total_bytes=(uint64_t)v->length*v->block,.free_bytes=(uint64_t)v->free_blocks*v->block};}
 static int probe_impl(const IfsFsHostRuntimeV2 *h,uint32_t *variant)
 {if(!variant)return IFS_FS_INVALID;Volume v;int rc=discover(h,&v);if(!rc)*variant=v.variant;return rc;}
+static int audit(Volume *,int);
+static int geometry(Volume *);
+static int exclusive(const IfsFsHostRuntimeV2 *);
 static int mount_impl(const IfsFsHostRuntimeV2 *h,void **out,IfsFsVolumeInfoV2 *o)
 {
     if(!out||!o||o->structure_bytes<sizeof(*o))return IFS_FS_INVALID;
     *out=NULL;if(!ifs_fs_host_v2_valid(h))return IFS_FS_INVALID;
-    if(!(h->capabilities&IFS_FS_HOST_READ_ONLY))return IFS_FS_ACCESS;
+    int writing=!(h->capabilities&IFS_FS_HOST_READ_ONLY);
+    if(writing&&(!exclusive(h)||h->logical_sector_bytes>2048))return IFS_FS_ACCESS;
+    for(unsigned j=0;j<SLOTS;j++)if(slots[j].token&&
+        (writing||!(slots[j].host.capabilities&IFS_FS_HOST_READ_ONLY)))return IFS_FS_BUSY;
     unsigned i=0;while(i<SLOTS&&slots[i].token)++i;
     if(i==SLOTS||generation==UINTPTR_MAX)return IFS_FS_BUSY;
     int rc=discover(h,&slots[i]);if(rc)return rc;
+    if(writing){
+        rc=slots[i].open?geometry(&slots[i]):audit(&slots[i],0);
+        if(rc){zero(&slots[i],sizeof(slots[i]));return rc;}
+    }
     slots[i].token=++generation;*out=(void *)slots[i].token;info(&slots[i],o);return IFS_FS_OK;
 }
 static int unmount_impl(void *p)
-{Volume *v=mounted(p);if(!v)return IFS_FS_INVALID;zero(v,sizeof(*v));return IFS_FS_OK;}
+{
+    Volume *v=mounted(p);if(!v)return IFS_FS_INVALID;
+    if(v->plan)v->host.release(v->host.context,v->plan);
+    if(v->bits)v->host.release(v->host.context,v->bits);
+    zero(v,sizeof(*v));return IFS_FS_OK;
+}
 static int resolve(const Volume *v,const char *path,Entry *out)
 {
+    if(v->open)return IFS_FS_BUSY;
     if(!path||*path!='/')return IFS_FS_INVALID;
     Entry e={.length=1,.name="/"};int rc=inode(v,v->root,&e.node);if(rc)return rc;
     ++path;
@@ -426,14 +445,20 @@ WRAP(query,(void *p,IfsFsVolumeInfoV2 *o),query_impl(p,o))
 WRAP(label_path,(void *p,char *b,uint32_t c,uint32_t *n),label_impl(p,b,c,n))
 WRAP(readlink_path,(void *p,const char *s,char *b,uint32_t c,uint32_t *n),link_impl(p,s,b,c,n))
 #include "format.h"
+#include "offline.h"
+static const IfsFsDefragOpsV2 defrag={
+    .header={2,sizeof(defrag),IFS_FS_GROUP_DEFRAG,0,IFS_FS_DEFRAG_MAP|IFS_FS_DEFRAG_RECOVER},
+    .map=extents,.recover=recover};
 static const IfsFsCoreOpsV2 core={.header={2,sizeof(core),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_PROBE|IFS_FS_CORE_MOUNT|IFS_FS_CORE_STAT|IFS_FS_CORE_LIST|IFS_FS_CORE_READ},.probe=probe,.mount=mount,.unmount=unmount,.stat=stat_path,.directory_entry=list_path,.read=read_path};
-static const IfsFsVolumeOpsV2 volume={.header={2,sizeof(volume),IFS_FS_GROUP_VOLUME,0,IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_LABEL_GET|IFS_FS_VOLUME_FORMAT},.format=format,.query=query,.label=label_path};
+static const IfsFsVolumeOpsV2 volume={.header={2,sizeof(volume),IFS_FS_GROUP_VOLUME,0,IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_LABEL_GET|IFS_FS_VOLUME_FORMAT|IFS_FS_VOLUME_SYNC|IFS_FS_VOLUME_CHECK},.sync=sync_fs,.check=check_fs,.format=format,.query=query,.label=label_path};
 static const IfsFsMetadataOpsV2 meta={.header={2,sizeof(meta),IFS_FS_GROUP_METADATA,0,IFS_FS_META_READLINK},.readlink=readlink_path};
 static const IfsFsGroupHeaderV2 *group(uint32_t id,uint32_t lo,uint32_t hi)
 {if(lo>2||hi<2)return NULL;if(id==IFS_FS_GROUP_CORE)return &core.header;if(id==IFS_FS_GROUP_VOLUME)return &volume.header;if(id==IFS_FS_GROUP_METADATA)return &meta.header;
+ if(id==IFS_FS_GROUP_ALLOCATION)return &allocation.header;
+ if(id==IFS_FS_GROUP_DEFRAG)return &defrag.header;
  if(id==IFS_FS_GROUP_FORMAT_PROFILE)return &format_ops.header;
  return NULL;}
 static const IfsFsModuleApiV2 api={.abi_version=2,.structure_bytes=sizeof(api),.format_id="udf",
     .runtime_profiles = IFS_FS_PROFILE_HOSTED | IFS_FS_PROFILE_FREESTANDING | IFS_FS_PROFILE_FIRMWARE,
-.group_mask=IFS_FS_GROUP_BIT(IFS_FS_GROUP_FORMAT_PROFILE)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_VOLUME)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_METADATA),.query_group=group};
+.group_mask=IFS_FS_GROUP_BIT(IFS_FS_GROUP_ALLOCATION)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_DEFRAG)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_FORMAT_PROFILE)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_VOLUME)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_METADATA),.query_group=group};
 __attribute__((visibility("default")))const IfsFsModuleApiV2 *infiltrator_filesystem_api_v2(void){return &api;}
