@@ -51,7 +51,7 @@ static void stamp(const Volume *v,uint8_t *p)
     for(;;year++){
         unsigned leap=year%4==0&&(year%100!=0||year%400==0);
         if(days>=365+leap){days-=365+leap;continue;}
-        while(days>=md[month]+(month==1&&leap)){days-=md[month]+(month==1&&leap);month++;}
+        while(days>=(unsigned)md[month]+(month==1&&leap)){days-=md[month]+(month==1&&leap);month++;}
         break;
     }
     p16(p,0x1000);p16(p+2,year);p[4]=month+1;p[5]=days+1;
