@@ -123,4 +123,4 @@ jobs:
           test ! -e "$package_root/$pdf"
           test ! -e "$package_root/$so"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-          gh release create "v$version" --target "$GITHUB_SHA" --title "UDF v$version" --notes "Read-only Common V2 provider and reference PDF; exact-revision development and native build tests passed. Physical boot and unadvertised operations are not qualified." "dist/$deb" "$run"
+          gh release create "v$version" --target "$GITHUB_SHA" --title "UDF v$version" --notes "UDF 1.02 overwritable physical-partition profile with native root file creation, range writes, relocation and open-volume recovery. Other media retain their existing reader support. Original-system and physical boot qualification remain open." "dist/$deb" "$run"

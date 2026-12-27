@@ -1,4 +1,3 @@
 # UDF native installation
 
-The runtime release builds the read-only Common V2 provider at the pinned source revision and installs `/System/Filesystems/UDF.so` and `/System/Resources/Documentation/Filesystem-UDF.pdf`. Unsupported operations are not advertised. Native compilation uses CPU-specific optimisation; no PGO or physical firmware qualification is claimed.
-The native build uses genisoimage only as an independent test oracle; it is not a production filesystem implementation or runtime dependency.
+The pinned native release installs the same standalone Common V2 driver for the hosted runtime and Boot at `/System/Filesystems/UDF.so` and the technical reference at `/System/Resources/Documentation/Filesystem-UDF.pdf`. The [writable profile](README.md) is limited to offline UDF 1.02 physical partitions with validated geometry. Genisoimage supplies test media only.
