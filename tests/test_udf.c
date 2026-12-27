@@ -87,7 +87,7 @@ int main(int argc,char **argv)
     const IfsFsCoreOpsV2 *core=(const void *)ifs_fs_group_v2(api,IFS_FS_GROUP_CORE);
     const IfsFsVolumeOpsV2 *vol=(const void *)ifs_fs_group_v2(api,IFS_FS_GROUP_VOLUME);
     const IfsFsMetadataOpsV2 *meta=(const void *)ifs_fs_group_v2(api,IFS_FS_GROUP_METADATA);
-    assert(core&&vol&&meta&&meta->readlink&&!core->write);
+    assert(core&&vol&&meta&&meta->readlink&&core->write&&core->create);
     discover_fixture();uint32_t proof_id=find_entry((uint64_t)n),child_id=find_entry(3);
     for(sector=512;sector<=4096;sector*=8){
         IfsFsHostRuntimeV2 h={.abi_version=2,.structure_bytes=sizeof(h),.capabilities=IFS_FS_HOST_READ_ONLY,
@@ -100,6 +100,8 @@ int main(int argc,char **argv)
         assert(core->mount(&h,&v,&info)==0&&v&&info.block_bytes==2048&&info.free_bytes==0);
         assert(core->mount(&h,&other,&info)==0&&other!=v);
         char name[511];IfsFsEntryV2 e={.structure_bytes=sizeof e,.name=name,.name_capacity=sizeof name};
+        assert(core->write(v,"/proof.bin",0,"x",1)==IFS_FS_ACCESS);
+        assert(core->create(v,"/new",IFS_FS_ENTRY_FILE)==IFS_FS_ACCESS);
         assert(core->stat(v,"/",&e)==0&&e.type==IFS_FS_ENTRY_DIRECTORY);
         assert(core->stat(v,"/proof.bin",&e)==0&&e.size_bytes==(uint64_t)n);
         assert(core->read(v,"/proof.bin",0,actual,(uint32_t)n)==0&&!memcmp(actual,expected,(size_t)n));
