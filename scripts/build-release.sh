@@ -1,6 +1,5 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Keep the firmware baseline independent of host-native compiler flags.
 set -eu
 case "$1" in
     portable) flags='-O2 -march=x86-64 -mtune=generic';;
@@ -22,7 +21,4 @@ truncate -s "$(( (size+4095)/4096*4096 ))" "$fixture/media.img"
 sha256sum "$fixture/media.img" > "$fixture/before"
 make CFLAGS="$flags" check MEDIA="$fixture/media.img" PROOF="$fixture/tree/proof.bin"
 sha256sum -c "$fixture/before"
-# QNX4's check target builds the hosted module, while the other providers
-# also test their carrier. Explicitly request the carrier if not present.
-test -s build/carrier/UDF.so || make CFLAGS="$flags" carrier
 sh scripts/package.sh "$2"
