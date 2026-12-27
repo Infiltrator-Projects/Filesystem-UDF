@@ -21,7 +21,11 @@ endif
 build/test_udf: tests/test_udf.c Makefile
 	mkdir -p build
 	$(CC) $(BASE) $(CFLAGS) -o $@ $< -ldl
-check: all build/test_udf
+build/test_update: tests/test_update.c Makefile
+	mkdir -p build
+	$(CC) $(BASE) $(CFLAGS) -o $@ $< -ldl
+check: all build/test_udf build/test_update
+	build/test_update ./build/UDF.so
 	build/test_udf ./build/UDF.so "$(MEDIA)" "$(PROOF)"
 clean:
 	rm -rf build
