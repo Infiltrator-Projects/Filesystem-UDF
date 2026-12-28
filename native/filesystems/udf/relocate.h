@@ -11,10 +11,10 @@ static int add_move(Volume *v,Plan *p,Map *m,uint8_t *bits,const Node *node,unsi
 {
     if(node->type!=IFS_FS_ENTRY_FILE)return IFS_FS_UNSUPPORTED;
     if(!node->bytes)return IFS_FS_OK;
-    if(p->count==52)return IFS_FS_NO_SPACE;
+    if(p->count==MAX_BLOCK/40)return IFS_FS_NO_SPACE;
     int rc=mapped(v,node,m);if(rc)return rc;
-    if(!m->count||m->chains||!simple_fe(node))return IFS_FS_UNSUPPORTED;
-    unsigned count=blocks_for(node->bytes),gap=policy?(count+9)/10:0;
+    if(!m->count||m->chains||!simple_fe(v,node))return IFS_FS_UNSUPPORTED;
+    unsigned count=blocks_for(v,node->bytes),gap=policy?(count+9)/10:0;
     unsigned dest=m->run[0].position;
     int move=m->count!=1||!room(v,bits,dest+count,gap);
     if(move){
@@ -26,7 +26,7 @@ static int add_move(Volume *v,Plan *p,Map *m,uint8_t *bits,const Node *node,unsi
         if(!dest)return IFS_FS_NO_SPACE;
         for(unsigned i=0;i<m->count;i++){
             if(m->run[i].hole)return IFS_FS_UNSUPPORTED;
-            for(unsigned k=0;k<blocks_for(m->run[i].length);k++)free_bit(bits,m->run[i].position+k,1);
+            for(unsigned k=0;k<blocks_for(v,m->run[i].length);k++)free_bit(bits,m->run[i].position+k,1);
         }
     }
     for(unsigned k=0;k<count+gap;k++)free_bit(bits,dest+k,0);

@@ -19,7 +19,7 @@ typedef struct {
     uint16_t revision,partition;
     char label[256];uint32_t label_bytes;
     uintptr_t token;
-    unsigned open;uint8_t *bits,lvid[2048];void *plan;
+    unsigned open;uint8_t *bits,lvid[MAX_BLOCK];void *plan;
 } Volume;
 typedef struct {uint32_t id,type,ad,offset,length;uint64_t bytes;uint8_t raw[MAX_BLOCK];} Node;
 typedef struct {Node node;uint32_t length;char name[MAX_NAME+1];} Entry;

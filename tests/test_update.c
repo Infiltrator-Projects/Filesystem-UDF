@@ -50,7 +50,14 @@ static int exercise(int argc,char **argv)
     }
     assert(c->header.capabilities==IFS_FS_CORE_ALL);
     void *s=NULL,*other=NULL;IfsFsVolumeInfoV2 info={.structure_bytes=sizeof(info)};
-    assert(c->mount(&h,&s,&info)==0&&info.block_bytes==2048);
+    const unsigned block=argc==3||sector==512?2048u:4096u;
+    assert(c->mount(&h,&s,&info)==0&&info.block_bytes==block);
+    if(argc==2){
+        assert(!memcmp(media+32768+1,"BEA01",5));
+        assert(!memcmp(media+32768+block+1,"NSR02",5));
+        assert(!memcmp(media+32768+2*block+1,"TEA01",5));
+        assert(media[256*block]==2&&media[256*block+1]==0);
+    }
     assert(c->mount(&h,&other,&info)==IFS_FS_BUSY&&!other);
     assert(c->create(s,"/a",IFS_FS_ENTRY_FILE)==0);
     assert(c->create(s,"/a",IFS_FS_ENTRY_FILE)==IFS_FS_EXISTS);
@@ -108,9 +115,20 @@ static int exercise(int argc,char **argv)
     assert(!c->unmount(s)&&!allocs);
     assert(!c->mount(&h,&s,&info)&&!v->check(s,0,&errors)&&!errors);
     assert(!c->unmount(s)&&!allocs);
-    unsigned w=writes;media[257u*2048+24]^=1;
+    /* Device changes must not change a mounted volume's on-disk addressing. */
+    h.logical_sector_bytes=sector=sector==512?4096:512;
+    assert(!c->mount(&h,&s,&info)&&info.block_bytes==block);
+    assert(!c->create(s,"/cross",IFS_FS_ENTRY_FILE));
+    assert(!c->write(s,"/cross",0,data,sizeof data));
+    assert(!c->unmount(s)&&!allocs);
+    h.logical_sector_bytes=sector=sector==512?4096:512;
+    assert(!c->mount(&h,&s,&info)&&info.block_bytes==block);
+    assert(!c->read(s,"/cross",0,back,sizeof back)&&!memcmp(data,back,sizeof back));
+    assert(!c->remove(s,"/cross")&&!v->check(s,0,&errors)&&!errors);
+    assert(!c->unmount(s)&&!allocs);
+    unsigned w=writes;media[257u*block+24]^=1;
     assert(c->mount(&h,&s,&info)==IFS_FS_CORRUPT&&writes==w&&!allocs);
-    media[257u*2048+24]^=1;media[(size/2048-1)*2048+16]^=2;
+    media[257u*block+24]^=1;media[size-block+16]^=2;
     assert(c->mount(&h,&s,&info)!=0&&writes==w&&!allocs);
     free(media);dlclose(lib);
     printf("UDF sector %u COW, rename, truncate, delete, ten flush failures, replay, corruption refusal PASS\n",sector);

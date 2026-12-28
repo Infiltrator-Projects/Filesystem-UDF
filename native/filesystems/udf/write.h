@@ -11,7 +11,7 @@ static int writable(Volume *v)
 }
 static uint8_t *scratch(Volume *v)
 {
-    unsigned bytes=map_size(v)*UB;
+    unsigned bytes=map_size(v)*v->block;
     uint8_t *p=v->host.allocate(v->host.context,bytes);
     if(p)copy(p,v->bits,bytes);
     return p;
@@ -19,7 +19,7 @@ static uint8_t *scratch(Volume *v)
 static int begin_update(Volume *v)
 {
     if(cancel(v))return IFS_FS_BUSY;
-    uint8_t q[UB];copy(q,v->lvid,UB);
+    uint8_t q[MAX_BLOCK];copy(q,v->lvid,v->block);
     p32(q+28,0);stamp(v,q+16);finish_tag(q,9,ULVID,134);
     v->open=1;
     int rc=store(v,ULVID,q,1);
@@ -32,7 +32,7 @@ static int publish(Volume *v,const uint8_t *bits,const uint8_t *fe,unsigned free
     int rc=store(v,v->start+le32(fe+12),fe,1);
     if(!rc)rc=barrier(v);
     if(!rc)rc=close_integrity(v,bits,free_blocks,files,next);
-    if(!rc)copy(v->bits,bits,map_size(v)*UB);
+    if(!rc)copy(v->bits,bits,map_size(v)*v->block);
     return rc;
 }
 static int create_impl(void *handle,const char *path,uint32_t type)
@@ -51,15 +51,15 @@ static int create_impl(void *handle,const char *path,uint32_t type)
     Node root;rc=inode(v,v->root,&root);if(rc)return rc;
     unsigned bytes=(39+chars+3)&~3u;
     uint64_t next=le64(v->lvid+40);
-    if(root.bytes>UB-bytes||!v->free_blocks||next>=UINT32_MAX)return IFS_FS_NO_SPACE;
+    if(root.bytes>v->block-bytes||!v->free_blocks||next>=UINT32_MAX)return IFS_FS_NO_SPACE;
     unsigned id=v->root+2;
     while(id<v->length&&!free_at(v->bits,id))id++;
     if(id==v->length)return IFS_FS_NO_SPACE;
     unsigned directory=le32(root.raw+180);
-    uint8_t data[UB],file[UB];rc=partblock(v,directory,data);if(rc)return rc;
+    uint8_t data[MAX_BLOCK],file[MAX_BLOCK];rc=partblock(v,directory,data);if(rc)return rc;
     new_fe(v,file,id,0,next);
     uint8_t *fid=data+root.bytes;
-    zero(fid,bytes);p16(fid+16,1);fid[19]=chars+1;addr(fid+20,id,UB);p32(fid+32,(uint32_t)next);
+    zero(fid,bytes);p16(fid+16,1);fid[19]=chars+1;addr(fid+20,id,v->block);p32(fid+32,(uint32_t)next);
     fid[38]=8;copy(fid+39,path+1,chars);finish_tag(fid,257,directory,bytes);
     root.bytes+=bytes;p64(root.raw+56,root.bytes);p32(root.raw+176,(uint32_t)root.bytes);
     stamp(v,root.raw+84);copy(root.raw+96,root.raw+84,12);
@@ -74,15 +74,15 @@ static int create_impl(void *handle,const char *path,uint32_t type)
     drop(v,bits);return rc;
 }
 WRAP(create_file,(void *h,const char *p,uint32_t t),create_impl(h,p,t))
-static int append(uint8_t *fe,unsigned *used,unsigned block,unsigned bytes)
+static int append(const Volume *v,uint8_t *fe,unsigned *used,unsigned block,unsigned bytes)
 {
     if(*used>176){
         uint8_t *last=fe+*used-8;
-        if(!(le32(last)%UB)&&le32(last+4)+le32(last)/UB==block){
+        if(!(le32(last)%v->block)&&le32(last+4)+le32(last)/v->block==block){
             p32(last,le32(last)+bytes);return IFS_FS_OK;
         }
     }
-    if(*used>UB-8)return IFS_FS_NO_SPACE;
+    if(*used>v->block-8)return IFS_FS_NO_SPACE;
     addr(fe+*used,block,bytes);*used+=8;return IFS_FS_OK;
 }
 /* dest==0 is a range write. A nonzero dest is a disjoint, contiguous
@@ -91,22 +91,22 @@ static int rewrite(Volume *v,const Node *f,uint64_t at,const uint8_t *data,uint3
                    uint32_t dest,Map *m,uint8_t *bits)
 {
     int rc=mapped(v,f,m);if(rc)return rc;
-    if(m->chains||m->bytes!=f->bytes||!simple_fe(f))return IFS_FS_UNSUPPORTED;
+    if(m->chains||m->bytes!=f->bytes||!simple_fe(v,f))return IFS_FS_UNSUPPORTED;
     uint64_t size=!dest&&!n?at:f->bytes>at+n?f->bytes:at+n;
     if(size>=UINT64_C(0x40000000))return IFS_FS_UNSUPPORTED;
-    uint32_t count=blocks_for(size),before=blocks_for(f->bytes);
+    uint32_t count=blocks_for(v,size),before=blocks_for(v,f->bytes);
     if(count>before&&count-before>v->free_blocks)return IFS_FS_NO_SPACE;
-    uint8_t fe[UB],buf[UB];copy(fe,f->raw,176);zero(fe+176,UB-176);
+    uint8_t fe[MAX_BLOCK],buf[MAX_BLOCK];copy(fe,f->raw,176);zero(fe+176,v->block-176);
     unsigned used=176,search=v->root+2,run=0;
     for(unsigned i=0;i<count;i++){
         if(cancel(v))return IFS_FS_BUSY;
-        uint64_t lo=(uint64_t)i*UB,hi=lo+UB;
-        uint32_t len=size-lo<UB?(uint32_t)(size-lo):UB;
+        uint64_t lo=(uint64_t)i*v->block,hi=lo+v->block;
+        uint32_t len=size-lo<v->block?(uint32_t)(size-lo):v->block;
         uint32_t old=0;
         if(i<before){
             while(run<m->count&&m->run[run].logical+m->run[run].length<=lo)run++;
             if(run==m->count||m->run[run].hole||lo<m->run[run].logical)return IFS_FS_CORRUPT;
-            old=m->run[run].position+(unsigned)((lo-m->run[run].logical)/UB);
+            old=m->run[run].position+(unsigned)((lo-m->run[run].logical)/v->block);
         }
         uint32_t block=old;
         if(dest||!old||(lo<at+n&&hi>at)||(f->bytes>lo&&f->bytes<hi&&size>f->bytes)){
@@ -123,7 +123,7 @@ static int rewrite(Volume *v,const Node *f,uint64_t at,const uint8_t *data,uint3
                 rc=partblock(v,old,buf);if(rc)return rc;
                 if(f->bytes<hi)zero(buf+(size_t)(f->bytes-lo),(size_t)(hi-f->bytes));
                 free_bit(bits,old,1);
-            }else zero(buf,UB);
+            }else zero(buf,v->block);
             if(n&&lo<at+n&&hi>at){
                 uint64_t a=lo>at?lo:at,b=hi<at+n?hi:at+n;
                 copy(buf+(size_t)(a-lo),data+(size_t)(a-at),(size_t)(b-a));
@@ -131,12 +131,12 @@ static int rewrite(Volume *v,const Node *f,uint64_t at,const uint8_t *data,uint3
             rc=store(v,v->start+block,buf,1);if(rc)return rc;
             free_bit(bits,block,0);
         }
-        rc=append(fe,&used,block,len);if(rc)return rc;
+        rc=append(v,fe,&used,block,len);if(rc)return rc;
     }
     if(count<before)for(unsigned j=0;j<m->count;j++){
         const Run *r=m->run+j;
-        unsigned first=(unsigned)(r->logical/UB);
-        for(unsigned k=0;k<blocks_for(r->length);k++)
+        unsigned first=(unsigned)(r->logical/v->block);
+        for(unsigned k=0;k<blocks_for(v,r->length);k++)
             if(first+k>=count)free_bit(bits,r->position+k,1);
     }
     p64(fe+56,size);p64(fe+64,count);p32(fe+172,used-176);
@@ -187,10 +187,10 @@ static int edit_directory(void *h,const char *path,const char *dest)
     unsigned prev=le32(root.raw+180),fresh=v->root+1;
     while(fresh<v->length&&!free_at(v->bits,fresh))fresh++;
     if(fresh==v->length)return IFS_FS_NO_SPACE;
-    uint8_t old[UB],out[UB]={0};
+    uint8_t old[MAX_BLOCK],out[MAX_BLOCK]={0};
     rc=partblock(v,prev,old);if(rc)return rc;
     unsigned size=0,found=0;
-    if(root.bytes>UB||root.bytes<40)return IFS_FS_CORRUPT;
+    if(root.bytes>v->block||root.bytes<40)return IFS_FS_CORRUPT;
     for(unsigned i=0;i<root.bytes;){
         if(root.bytes-i<40)return IFS_FS_CORRUPT;
         const uint8_t *src=old+i;
@@ -202,10 +202,10 @@ static int edit_directory(void *h,const char *path,const char *dest)
             if(found++)return IFS_FS_CORRUPT;
             if(!dest)continue;
             bytes=(39+chars+3)&~3u;
-            if(bytes>UB-size)return IFS_FS_NO_SPACE;
+            if(bytes>v->block-size)return IFS_FS_NO_SPACE;
             copy(dst,src,39);dst[19]=(uint8_t)(chars+1);copy(dst+39,dest+1,chars);
         }else{
-            if(bytes>UB-size)return IFS_FS_NO_SPACE;
+            if(bytes>v->block-size)return IFS_FS_NO_SPACE;
             copy(dst,src,bytes);
         }
         finish_tag(dst,257,fresh,bytes);size+=bytes;
@@ -220,11 +220,11 @@ static int edit_directory(void *h,const char *path,const char *dest)
         rc=mapped(v,&e.node,m);
         if(!rc)for(unsigned j=0;j<m->count;j++){
             const Run *r=m->run+j;
-            for(unsigned k=0;k<blocks_for(r->length);k++)free_bit(bits,r->position+k,1);
+            for(unsigned k=0;k<blocks_for(v,r->length);k++)free_bit(bits,r->position+k,1);
         }
         drop(v,m);
         if(rc){drop(v,bits);return rc;}
-        free_bit(bits,e.node.id,1);free_count+=1+blocks_for(e.node.bytes);files--;
+        free_bit(bits,e.node.id,1);free_count+=1+blocks_for(v,e.node.bytes);files--;
     }
     p64(root.raw+56,size);addr(root.raw+176,fresh,size);
     stamp(v,root.raw+84);copy(root.raw+96,root.raw+84,12);finish_tag(root.raw,261,v->root,184);
