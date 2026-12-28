@@ -349,7 +349,7 @@ static int mount_impl(const IfsFsHostRuntimeV2 *h,void **out,IfsFsVolumeInfoV2 *
     if(!out||!o||o->structure_bytes<sizeof(*o))return IFS_FS_INVALID;
     *out=NULL;if(!ifs_fs_host_v2_valid(h))return IFS_FS_INVALID;
     int writing=!(h->capabilities&IFS_FS_HOST_READ_ONLY);
-    if(writing&&(!exclusive(h)||h->logical_sector_bytes>2048))return IFS_FS_ACCESS;
+    if(writing&&(!exclusive(h)||h->logical_sector_bytes>4096))return IFS_FS_ACCESS;
     for(unsigned j=0;j<SLOTS;j++)if(slots[j].token&&
         (writing||!(slots[j].host.capabilities&IFS_FS_HOST_READ_ONLY)))return IFS_FS_BUSY;
     unsigned i=0;while(i<SLOTS&&slots[i].token)++i;
@@ -452,7 +452,7 @@ static const IfsFsDefragOpsV2 defrag={
     .header={2,sizeof(defrag),IFS_FS_GROUP_DEFRAG,0,IFS_FS_DEFRAG_ALL},
     .plan=plan_moves,.execute=execute_moves,.verify=verify_moves,.release_plan=release_moves,
     .map=extents,.recover=recover};
-static const IfsFsCoreOpsV2 core={.header={2,sizeof(core),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_PROBE|IFS_FS_CORE_MOUNT|IFS_FS_CORE_STAT|IFS_FS_CORE_LIST|IFS_FS_CORE_READ|IFS_FS_CORE_CREATE|IFS_FS_CORE_WRITE},.create=create_file,.write=write_file,.probe=probe,.mount=mount,.unmount=unmount,.stat=stat_path,.directory_entry=list_path,.read=read_path};
+static const IfsFsCoreOpsV2 core={.header={2,sizeof(core),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_ALL},.remove=remove_file,.rename=rename_file,.truncate=truncate_file,.create=create_file,.write=write_file,.probe=probe,.mount=mount,.unmount=unmount,.stat=stat_path,.directory_entry=list_path,.read=read_path};
 static const IfsFsVolumeOpsV2 volume={.header={2,sizeof(volume),IFS_FS_GROUP_VOLUME,0,IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_LABEL_GET|IFS_FS_VOLUME_FORMAT|IFS_FS_VOLUME_SYNC|IFS_FS_VOLUME_CHECK},.sync=sync_fs,.check=check_fs,.format=format,.query=query,.label=label_path};
 static const IfsFsMetadataOpsV2 meta={.header={2,sizeof(meta),IFS_FS_GROUP_METADATA,0,IFS_FS_META_READLINK},.readlink=readlink_path};
 static const IfsFsGroupHeaderV2 *group(uint32_t id,uint32_t lo,uint32_t hi)

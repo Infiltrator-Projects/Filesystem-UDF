@@ -27,7 +27,7 @@ Volume descriptors, partition maps, file entries, allocation descriptors and dir
 
 The single self-contained `UDF.so` exposes `infiltrator_filesystem_api_v2` to Boot and hosted consumers. The reader supports a single physical partition, CS0 Unicode names, file entries and extended file entries, inline, short and long allocation descriptors, continuation extents, sparse data and symbolic links.
 
-The writable profile requires an exclusive, durable, offline host. It uses 2048-byte blocks, 8 MiB to 16 GiB volumes, an overwritable physical partition beginning at block 257, a space bitmap, one root directory block and ordinary file entries with short allocation descriptors. New names are printable ASCII. Regular files must be smaller than 1 GiB. File growth, overwrite, extent paging, whole-volume allocation paging, integrity checks, single-file and volume relocation and optional 10% free gaps are implemented. Unsupported layouts are refused for mutation. This release does not implement directory creation, delete, rename, VAT, sparable partitions or metadata partitions.
+The writable profile requires an exclusive, durable, offline host. It supports host sectors up to 4096 bytes using aligned read-modify-write and retains native 2048-byte blocks, 8 MiB to 16 GiB volumes, an overwritable physical partition beginning at block 257, a space bitmap, one root directory block and ordinary file entries with short allocation descriptors. New names are printable ASCII. Regular files must be smaller than 1 GiB. Create, rename, truncate, delete, file growth, overwrite, extent paging, whole-volume allocation paging, integrity checks, single-file and volume relocation and optional 10% free gaps are implemented. Unsupported layouts are refused for mutation. This release does not implement directory creation, VAT, sparable partitions or metadata partitions.
 
 ## 4. Integrity, mutation, allocation and recovery
 
@@ -39,7 +39,7 @@ Use the Libraries revision pinned in CI. Run `make` and `make check MEDIA=/path/
 
 ## 6. Qualification and limitations
 
-The test suite includes read-only media from genisoimage, unaligned rewrites, five flush failures per policy, repeated recovery and corruption refusal. The writable test also accepts an empty 128 MiB image created with `mkudffs --blocksize=2048 --media-type=hd --udfrev=1.02 --label=LD_UDF --ad=short`. Only a memory copy is mutated. These tests do not establish original operating-system, physical power-loss or optical-drive interoperability.
+The test suite includes read-only media from genisoimage, unaligned rewrites, five flush failures per policy on both host sector sizes, repeated recovery and corruption refusal. The writable test also accepts an empty 128 MiB image created with `mkudffs --blocksize=2048 --media-type=hd --udfrev=1.02 --label=LD_UDF --ad=short`. Only a memory copy is mutated. These tests do not establish original operating-system, physical power-loss or optical-drive interoperability.
 
 ## 7. Technical references and provenance
 

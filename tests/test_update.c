@@ -9,15 +9,15 @@
 #include <stdlib.h>
 #include <string.h>
 static uint8_t *media;
-static unsigned size,cut,flushes,writes,allocs;
+static unsigned size,cut,flushes,writes,allocs,sector;
 static int read_at(void *ctx,uint64_t offset,void *out,uint32_t bytes)
 {
-    (void)ctx;assert(offset<=size&&bytes<=size-offset&&bytes<=4096&&!(bytes%512)&&!(offset%512));
+    (void)ctx;assert(offset<=size&&bytes<=size-offset&&bytes<=4096&&!(bytes%sector)&&!(offset%sector));
     memcpy(out,media+offset,bytes);return 0;
 }
 static int write_at(void *ctx,uint64_t offset,const void *src,uint32_t bytes)
 {
-    (void)ctx;assert(offset<=size&&bytes<=size-offset&&bytes<=4096&&!(bytes%512)&&!(offset%512));
+    (void)ctx;assert(offset<=size&&bytes<=size-offset&&bytes<=4096&&!(bytes%sector)&&!(offset%sector));
     memcpy(media+offset,src,bytes);writes++;return 0;
 }
 static int flush(void *ctx){(void)ctx;return ++flushes==cut?-1:0;}
@@ -25,8 +25,9 @@ static int random_bytes(void *ctx,void *p,uint32_t n)
 {(void)ctx;memset(p,0x67,n);return 0;}
 static void *allocate(void *ctx,size_t n){(void)ctx;void *p=malloc(n);assert(p);allocs++;return p;}
 static void release(void *ctx,void *p){(void)ctx;assert(allocs&&p);allocs--;free(p);}
-int main(int argc,char **argv)
+static int exercise(int argc,char **argv)
 {
+    writes=flushes=cut=0;
     assert(argc==2||argc==3);size=argc==3?128u<<20:8u<<20;
     media=calloc(1,size);assert(media);
     void *lib=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);assert(lib);
@@ -38,7 +39,7 @@ int main(int argc,char **argv)
     assert(c&&v&&d&&(d->header.capabilities&IFS_FS_DEFRAG_ALL)==IFS_FS_DEFRAG_ALL);
     IfsFsHostRuntimeV2 h={.abi_version=2,.structure_bytes=sizeof(h),
        .capabilities=IFS_FS_HOST_EXCLUSIVE|IFS_FS_HOST_DURABLE,.volume_bytes=size,
-       .logical_sector_bytes=512,.physical_sector_bytes=4096,.maximum_transfer_bytes=4096,
+       .logical_sector_bytes=sector,.physical_sector_bytes=4096,.maximum_transfer_bytes=4096,
        .read_at=read_at,.write_at=write_at,.allocate=allocate,.release=release,.flush=flush,.random_bytes=random_bytes};
     if(argc==3){
         FILE *in=fopen(argv[2],"rb");assert(in&&fread(media,1,size,in)==size&&fgetc(in)==EOF);
@@ -47,6 +48,7 @@ int main(int argc,char **argv)
         assert(v->format(&h,0x201,"Disk",0)==IFS_FS_UNSUPPORTED&&!writes);
         assert(v->format(&h,0x102,"Disk",0)==0);
     }
+    assert(c->header.capabilities==IFS_FS_CORE_ALL);
     void *s=NULL,*other=NULL;IfsFsVolumeInfoV2 info={.structure_bytes=sizeof(info)};
     assert(c->mount(&h,&s,&info)==0&&info.block_bytes==2048);
     assert(c->mount(&h,&other,&info)==IFS_FS_BUSY&&!other);
@@ -84,11 +86,39 @@ int main(int argc,char **argv)
     assert(d->plan(s,"/",10,&plan)==0&&plan);
     assert(d->execute(s,plan,&moved)==0&&moved>=sizeof(data)&&d->verify(s,plan)==0);
     d->release_plan(s,plan);assert(c->unmount(s)==0&&!allocs);
+    assert(!c->mount(&h,&s,&info));
+    assert(c->rename(s,"/b","/a")==IFS_FS_EXISTS);
+    assert(!c->rename(s,"/a","/renamed-physical-sector.bin"));
+    assert(c->read(s,"/a",0,back,1)==IFS_FS_NOT_FOUND);
+    assert(!c->truncate(s,"/renamed-physical-sector.bin",2061));
+    assert(!c->truncate(s,"/renamed-physical-sector.bin",9999));
+    assert(!c->read(s,"/renamed-physical-sector.bin",0,back,9999));
+    assert(!memcmp(data,back,2061));
+    for(unsigned j=2061;j<9999;j++)assert(!back[j]);
+    assert(!c->write(s,"/renamed-physical-sector.bin",4095,"two",3));
+    assert(!c->unmount(s)&&!allocs);
+    assert(!c->mount(&h,&s,&info));
+    assert(!c->read(s,"/renamed-physical-sector.bin",4095,back,3)&&!memcmp(back,"two",3));
+    assert(!c->read(s,"/b",0,back,4096)&&back[2047]==(uint8_t)(2047%227));
+    assert(!c->truncate(s,"/b",0)&&!c->remove(s,"/b"));
+    assert(c->remove(s,"/b")==IFS_FS_NOT_FOUND);
+    assert(!c->create(s,"/b",IFS_FS_ENTRY_FILE));
+    assert(!c->remove(s,"/renamed-physical-sector.bin"));
+    assert(!c->remove(s,"/b")&&!v->check(s,0,&errors)&&!errors);
+    assert(!c->unmount(s)&&!allocs);
+    assert(!c->mount(&h,&s,&info)&&!v->check(s,0,&errors)&&!errors);
+    assert(!c->unmount(s)&&!allocs);
     unsigned w=writes;media[257u*2048+24]^=1;
     assert(c->mount(&h,&s,&info)==IFS_FS_CORRUPT&&writes==w&&!allocs);
     media[257u*2048+24]^=1;media[(size/2048-1)*2048+16]^=2;
     assert(c->mount(&h,&s,&info)!=0&&writes==w&&!allocs);
     free(media);dlclose(lib);
-    puts("UDF native COW, unaligned update, ten flush failures, replay, refusal of corrupt media PASS");
+    printf("UDF sector %u COW, rename, truncate, delete, ten flush failures, replay, corruption refusal PASS\n",sector);
+    return 0;
+}
+
+int main(int argc,char **argv)
+{
+    for(sector=512;sector<=4096;sector*=8)if(exercise(argc,argv))return 1;
     return 0;
 }

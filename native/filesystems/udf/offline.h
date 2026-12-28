@@ -55,10 +55,12 @@ static int census(Volume *v,uint8_t *bits,uint32_t *free_count,uint32_t *files,u
     Node root;rc=inode(v,v->root,&root);if(rc)return rc;
     if(!simple_fe(&root)||root.type!=IFS_FS_ENTRY_DIRECTORY||root.length!=8||
        root.bytes<40||root.bytes>UB||le32(root.raw+176)!=root.bytes||
-       le32(root.raw+180)!=v->root+1)return IFS_FS_UNSUPPORTED;
-    uint8_t d[UB];rc=partblock(v,v->root+1,d);if(rc)return rc;
-    if(!tag(d,40,257,v->root+1,40)||d[18]!=10||d[19]||le32(d+24)!=v->root)return IFS_FS_CORRUPT;
-    empty_map(v,bits);*free_count=v->length-v->root-2;*files=0;*next=le64(v->lvid+40);
+       le32(root.raw+180)<=v->root||le32(root.raw+180)>=v->length)return IFS_FS_UNSUPPORTED;
+    unsigned directory=le32(root.raw+180);
+    uint8_t d[UB];rc=partblock(v,directory,d);if(rc)return rc;
+    if(!tag(d,40,257,directory,40)||d[18]!=10||d[19]||le32(d+24)!=v->root)return IFS_FS_CORRUPT;
+    empty_map(v,bits);free_bit(bits,v->root+1,1);free_bit(bits,directory,0);
+    *free_count=v->length-v->root-2;*files=0;*next=le64(v->lvid+40);
     Map *map=v->host.allocate(v->host.context,sizeof(*map));if(!map)return IFS_FS_NO_MEMORY;
     unsigned offsets[52];uint64_t ids[52];
     for(unsigned pos=40;pos<root.bytes;){
@@ -66,7 +68,7 @@ static int census(Volume *v,uint8_t *bits,uint32_t *free_count,uint32_t *files,u
         if(root.bytes-pos<40||*files>=52){rc=IFS_FS_CORRUPT;break;}
         uint8_t *fid=d+pos;unsigned n=fid[19],size=(38+n+3)&~3u;
         if(fid[18]||!n||le16(fid+36)||fid[38]!=8){rc=IFS_FS_UNSUPPORTED;break;}
-        if(size>root.bytes-pos||!tag(fid,size,257,v->root+1,size)||
+        if(size>root.bytes-pos||!tag(fid,size,257,directory,size)||
            le16(fid+16)!=1||le32(fid+20)!=UB||le16(fid+28)||n<2){rc=IFS_FS_CORRUPT;break;}
         for(unsigned k=1;k<n;k++)if(fid[38+k]<32||fid[38+k]>126||fid[38+k]=='/'||fid[38+k]==92)
             rc=IFS_FS_UNSUPPORTED;

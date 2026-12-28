@@ -128,7 +128,7 @@ static int format_impl(const IfsFsHostRuntimeV2 *h,uint32_t variant,const char *
     if(!ifs_fs_host_v2_valid(h))return IFS_FS_INVALID;
     if(!exclusive(h))return IFS_FS_ACCESS;
     if(variant!=UREV||flags||h->volume_bytes%UB||h->volume_bytes<(UINT64_C(8)<<20)||
-       h->volume_bytes>(UINT64_C(16)<<30)||h->logical_sector_bytes>UB)return IFS_FS_UNSUPPORTED;
+       h->volume_bytes>(UINT64_C(16)<<30)||h->logical_sector_bytes>4096)return IFS_FS_UNSUPPORTED;
     for(unsigned i=0;i<SLOTS;i++)if(slots[i].token)return IFS_FS_BUSY;
     Volume v={0};copy(&v.host,h,h->structure_bytes<sizeof(v.host)?h->structure_bytes:sizeof(v.host));
     if(!v.host.random_bytes)return IFS_FS_UNSUPPORTED;

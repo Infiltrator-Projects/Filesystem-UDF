@@ -55,11 +55,12 @@ static int create_impl(void *handle,const char *path,uint32_t type)
     unsigned id=v->root+2;
     while(id<v->length&&!free_at(v->bits,id))id++;
     if(id==v->length)return IFS_FS_NO_SPACE;
-    uint8_t data[UB],file[UB];rc=partblock(v,v->root+1,data);if(rc)return rc;
+    unsigned directory=le32(root.raw+180);
+    uint8_t data[UB],file[UB];rc=partblock(v,directory,data);if(rc)return rc;
     new_fe(v,file,id,0,next);
     uint8_t *fid=data+root.bytes;
     zero(fid,bytes);p16(fid+16,1);fid[19]=chars+1;addr(fid+20,id,UB);p32(fid+32,(uint32_t)next);
-    fid[38]=8;copy(fid+39,path+1,chars);finish_tag(fid,257,v->root+1,bytes);
+    fid[38]=8;copy(fid+39,path+1,chars);finish_tag(fid,257,directory,bytes);
     root.bytes+=bytes;p64(root.raw+56,root.bytes);p32(root.raw+176,(uint32_t)root.bytes);
     stamp(v,root.raw+84);copy(root.raw+96,root.raw+84,12);
     finish_tag(root.raw,261,v->root,184);
@@ -67,7 +68,7 @@ static int create_impl(void *handle,const char *path,uint32_t type)
     free_bit(bits,id,0);
     rc=begin_update(v);
     if(!rc)rc=store(v,v->start+id,file,1);
-    if(!rc)rc=store(v,v->start+v->root+1,data,1);
+    if(!rc)rc=store(v,v->start+directory,data,1);
     if(!rc)rc=barrier(v);
     if(!rc)rc=publish(v,bits,root.raw,v->free_blocks-1,le32(v->lvid+120)+1,next+1);
     drop(v,bits);return rc;
@@ -91,10 +92,10 @@ static int rewrite(Volume *v,const Node *f,uint64_t at,const uint8_t *data,uint3
 {
     int rc=mapped(v,f,m);if(rc)return rc;
     if(m->chains||m->bytes!=f->bytes||!simple_fe(f))return IFS_FS_UNSUPPORTED;
-    uint64_t size=f->bytes>at+n?f->bytes:at+n;
+    uint64_t size=!dest&&!n?at:f->bytes>at+n?f->bytes:at+n;
     if(size>=UINT64_C(0x40000000))return IFS_FS_UNSUPPORTED;
     uint32_t count=blocks_for(size),before=blocks_for(f->bytes);
-    if(count-before>v->free_blocks)return IFS_FS_NO_SPACE;
+    if(count>before&&count-before>v->free_blocks)return IFS_FS_NO_SPACE;
     uint8_t fe[UB],buf[UB];copy(fe,f->raw,176);zero(fe+176,UB-176);
     unsigned used=176,search=v->root+2,run=0;
     for(unsigned i=0;i<count;i++){
@@ -132,13 +133,19 @@ static int rewrite(Volume *v,const Node *f,uint64_t at,const uint8_t *data,uint3
         }
         rc=append(fe,&used,block,len);if(rc)return rc;
     }
+    if(count<before)for(unsigned j=0;j<m->count;j++){
+        const Run *r=m->run+j;
+        unsigned first=(unsigned)(r->logical/UB);
+        for(unsigned k=0;k<blocks_for(r->length);k++)
+            if(first+k>=count)free_bit(bits,r->position+k,1);
+    }
     p64(fe+56,size);p64(fe+64,count);p32(fe+172,used-176);
     if(!dest){stamp(v,fe+84);copy(fe+96,fe+84,12);}
     finish_tag(fe,261,f->id,used);
     /* The old descriptor and allocation remain live until the disjoint
      * data has been read back and made durable. */
     rc=barrier(v);if(!rc)rc=begin_update(v);if(rc)return rc;
-    return publish(v,bits,fe,v->free_blocks-(count-before),le32(v->lvid+120),le64(v->lvid+40));
+    return publish(v,bits,fe,v->free_blocks+before-count,le32(v->lvid+120),le64(v->lvid+40));
 }
 static int replace(Volume *v,const Node *f,uint64_t at,const uint8_t *data,unsigned n,unsigned dest)
 {
@@ -155,3 +162,87 @@ static int write_impl(void *handle,const char *path,uint64_t at,const void *src,
     return n?replace(v,&e.node,at,src,n,0):IFS_FS_OK;
 }
 WRAP(write_file,(void *h,const char *p,uint64_t at,const void *s,uint32_t n),write_impl(h,p,at,s,n))
+
+/* Updating a name can change every following FID. Stage a complete,
+ * retagged directory in one free physical partition block. The existing
+ * root FE continues to select the old directory until publication. */
+static int edit_directory(void *h,const char *path,const char *dest)
+{
+    Volume *v=mounted(h);int rc=writable(v);if(rc)return rc;
+    Entry e;rc=resolve(v,path,&e);if(rc)return rc;
+    if(e.node.type!=IFS_FS_ENTRY_FILE)return IFS_FS_INVALID;
+    unsigned chars=0;
+    if(dest){
+        if(*dest!='/'||!dest[1])return IFS_FS_INVALID;
+        while(dest[1+chars]){
+            unsigned c=(unsigned char)dest[1+chars];
+            if(chars>=254||c<32||c>126||c=='/'||c==92)return IFS_FS_INVALID;
+            chars++;
+        }
+        Entry other;rc=resolve(v,dest,&other);
+        if(!rc)return e.node.id==other.node.id?0:IFS_FS_EXISTS;
+        if(rc!=IFS_FS_NOT_FOUND)return rc;
+    }
+    Node root;rc=inode(v,v->root,&root);if(rc)return rc;
+    unsigned prev=le32(root.raw+180),fresh=v->root+1;
+    while(fresh<v->length&&!free_at(v->bits,fresh))fresh++;
+    if(fresh==v->length)return IFS_FS_NO_SPACE;
+    uint8_t old[UB],out[UB]={0};
+    rc=partblock(v,prev,old);if(rc)return rc;
+    unsigned size=0,found=0;
+    if(root.bytes>UB||root.bytes<40)return IFS_FS_CORRUPT;
+    for(unsigned i=0;i<root.bytes;){
+        if(root.bytes-i<40)return IFS_FS_CORRUPT;
+        const uint8_t *src=old+i;
+        unsigned bytes=(38+src[19]+3)&~3u;
+        if(bytes>root.bytes-i||le16(src+36)||!tag(src,bytes,257,prev,bytes))return IFS_FS_CORRUPT;
+        i+=bytes;
+        uint8_t *dst=out+size;
+        if(le32(src+24)==e.node.id){
+            if(found++)return IFS_FS_CORRUPT;
+            if(!dest)continue;
+            bytes=(39+chars+3)&~3u;
+            if(bytes>UB-size)return IFS_FS_NO_SPACE;
+            copy(dst,src,39);dst[19]=(uint8_t)(chars+1);copy(dst+39,dest+1,chars);
+        }else{
+            if(bytes>UB-size)return IFS_FS_NO_SPACE;
+            copy(dst,src,bytes);
+        }
+        finish_tag(dst,257,fresh,bytes);size+=bytes;
+    }
+    if(!found)return IFS_FS_CORRUPT;
+    uint8_t *bits=scratch(v);if(!bits)return IFS_FS_NO_MEMORY;
+    free_bit(bits,prev,1);free_bit(bits,fresh,0);
+    unsigned files=le32(v->lvid+120),free_count=v->free_blocks;
+    if(!dest){
+        Map *m=v->host.allocate(v->host.context,sizeof(*m));
+        if(!m){drop(v,bits);return IFS_FS_NO_MEMORY;}
+        rc=mapped(v,&e.node,m);
+        if(!rc)for(unsigned j=0;j<m->count;j++){
+            const Run *r=m->run+j;
+            for(unsigned k=0;k<blocks_for(r->length);k++)free_bit(bits,r->position+k,1);
+        }
+        drop(v,m);
+        if(rc){drop(v,bits);return rc;}
+        free_bit(bits,e.node.id,1);free_count+=1+blocks_for(e.node.bytes);files--;
+    }
+    p64(root.raw+56,size);addr(root.raw+176,fresh,size);
+    stamp(v,root.raw+84);copy(root.raw+96,root.raw+84,12);finish_tag(root.raw,261,v->root,184);
+    rc=store(v,v->start+fresh,out,1);
+    if(!rc)rc=barrier(v);
+    if(!rc)rc=begin_update(v);
+    if(!rc)rc=publish(v,bits,root.raw,free_count,files,le64(v->lvid+40));
+    drop(v,bits);return rc;
+}
+WRAP(rename_file,(void *h,const char *src,const char *dest),dest?edit_directory(h,src,dest):IFS_FS_INVALID)
+WRAP(remove_file,(void *h,const char *path),edit_directory(h,path,NULL))
+static int truncate_impl(void *h,const char *path,uint64_t length)
+{
+    Volume *v=mounted(h);int rc=writable(v);if(rc)return rc;
+    if(length>=UINT64_C(0x40000000))return IFS_FS_UNSUPPORTED;
+    Entry e;rc=resolve(v,path,&e);if(rc)return rc;
+    if(e.node.type!=IFS_FS_ENTRY_FILE)return IFS_FS_INVALID;
+    if(length==e.node.bytes)return 0;
+    return replace(v,&e.node,length,NULL,0,0);
+}
+WRAP(truncate_file,(void *h,const char *path,uint64_t size),truncate_impl(h,path,size))
