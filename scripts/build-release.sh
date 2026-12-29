@@ -6,7 +6,7 @@ case "$1" in
     aggressive) flags='-O3 -march=native -flto';;
     *) exit 2;;
 esac
-test "$(git hash-object Libraries/include/infiltratr/filesystem_module_v2.h)" = 90730b68a53ecf6a6e304c789501f29c17c728c7
+test "$(git hash-object Libraries/include/infiltratr/filesystem_module_v2.h)" = 99227221dcdaedc2ad6fc61fc91945510ff0611b
 make clean
 # The external formatter is an independent test oracle, never a runtime backend.
 command -v genisoimage >/dev/null || { echo 'genisoimage is required for UDF independent-media testing' >&2; exit 1; }
