@@ -65,7 +65,7 @@ jobs:
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
           dpkg-deb -x "dist/filesystem-udf_$(cat VERSION)_amd64.deb" "$work"
-          export IFS_TEST_MODULE_PARENT="$work/System"
+          export IFS_TEST_MODULE_PARENT="$work/System/Libraries"
           module="$IFS_TEST_MODULE_PARENT/Filesystems/UDF.so"
           cmp build/UDF.so "$module"
           bash tests/check-single-driver.sh "$module"
@@ -152,8 +152,8 @@ jobs:
           chmod +x "$run"
           "$run" --profile aggressive --system-package-mode --build-only --output "$work/native"
           deb="filesystem-udf_${version}_amd64.deb"
-          pdf="System/Resources/Documentation/Filesystem-UDF.pdf"
-          so="System/Filesystems/UDF.so"
+          pdf="System/Resources/Manuals/Filesystems/UDF.pdf"
+          so="System/Libraries/Filesystems/UDF.so"
           for package in "dist/$deb" "$work/native/$deb"; do
             test "$(dpkg-deb -f "$package" Package)" = 'filesystem-udf'
             test "$(dpkg-deb -f "$package" Version)" = "$version"
