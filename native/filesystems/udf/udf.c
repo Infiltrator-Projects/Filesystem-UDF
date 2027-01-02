@@ -453,11 +453,44 @@ static const IfsFsDefragOpsV2 defrag={
     .header={2,sizeof(defrag),IFS_FS_GROUP_DEFRAG,0,IFS_FS_DEFRAG_ALL},
     .plan=plan_moves,.execute=execute_moves,.verify=verify_moves,.release_plan=release_moves,
     .map=extents,.recover=recover};
-static const IfsFsCoreOpsV2 core={.header={2,sizeof(core),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_ALL},.remove=remove_file,.rename=rename_file,.truncate=truncate_file,.create=create_file,.write=write_file,.probe=probe,.mount=mount,.unmount=unmount,.stat=stat_path,.directory_entry=list_path,.read=read_path};
+#include "filesystem_identity_v2.h"
+
+/* An NSR descriptor within the volume recognition sequence or a located anchor
+ * identifies UDF. Integrity and file-set checks stay in probe. */
+static int identify_format_v2(const IfsFsHostRuntimeV2 *h)
+{
+    uint8_t b[16];
+    int begin = 0;
+    for (unsigned i = 0; i < 32; ++i) {
+        int rc = ifs_id_read(h, 32768u + 2048u*i, b, 7);
+        if (rc == IFS_FS_NOT_FOUND) break;
+        if (rc) return rc;
+        if (ifs_id_bytes(b+1, "BEA01", 5)) begin = 1;
+        else if (begin && (ifs_id_bytes(b+1, "NSR02", 5) || ifs_id_bytes(b+1, "NSR03", 5)))
+            return IFS_FS_OK;
+        else if (ifs_id_bytes(b+1, "TEA01", 5) || (!begin && !ifs_id_bytes(b+1, "CD001", 5))) break;
+    }
+    for (uint32_t size = 512u; size <= 4096u; size *= 2u) {
+        int rc = ifs_id_read(h, 256u*size, b, sizeof b);
+        if (rc == IFS_FS_NOT_FOUND) continue;
+        if (rc) return rc;
+        const unsigned version = ifs_id_le16(b+2);
+        if (ifs_id_le16(b) == 2u && (version == 2u || version == 3u) &&
+            ifs_id_le32(b+12) == 256u) return IFS_FS_OK;
+    }
+    return IFS_FS_NOT_FOUND;
+}
+
+static const IfsFsIdentityCoreV2 core={
+    {
+        .header={2,sizeof(core),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_ALL},.remove=remove_file,.rename=rename_file,.truncate=truncate_file,.create=create_file,.write=write_file,.probe=probe,.mount=mount,.unmount=unmount,.stat=stat_path,.directory_entry=list_path,.read=read_path
+    },
+    IFS_FS_IDENTITY_TAG_V2, identify_format_v2
+};
 static const IfsFsVolumeOpsV2 volume={.header={2,sizeof(volume),IFS_FS_GROUP_VOLUME,0,IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_LABEL_GET|IFS_FS_VOLUME_FORMAT|IFS_FS_VOLUME_SYNC|IFS_FS_VOLUME_CHECK},.sync=sync_fs,.check=check_fs,.format=format,.query=query,.label=label_path};
 static const IfsFsMetadataOpsV2 meta={.header={2,sizeof(meta),IFS_FS_GROUP_METADATA,0,IFS_FS_META_READLINK},.readlink=readlink_path};
 static const IfsFsGroupHeaderV2 *group(uint32_t id,uint32_t lo,uint32_t hi)
-{if(lo>2||hi<2)return NULL;if(id==IFS_FS_GROUP_CORE)return &core.header;if(id==IFS_FS_GROUP_VOLUME)return &volume.header;if(id==IFS_FS_GROUP_METADATA)return &meta.header;
+{if(lo>2||hi<2)return NULL;if(id==IFS_FS_GROUP_CORE)return &core.base.header;if(id==IFS_FS_GROUP_VOLUME)return &volume.header;if(id==IFS_FS_GROUP_METADATA)return &meta.header;
  if(id==IFS_FS_GROUP_ALLOCATION)return &allocation.header;
  if(id==IFS_FS_GROUP_DEFRAG)return &defrag.header;
  if(id==IFS_FS_GROUP_FORMAT_PROFILE)return &format_ops.header;
