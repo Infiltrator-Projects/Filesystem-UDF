@@ -38,7 +38,11 @@ static int plan_impl(void *handle,const char *path,uint32_t policy,void **out)
     if(!out)return IFS_FS_INVALID;
     *out=NULL;
     if(!path||(policy!=0&&policy!=10))return IFS_FS_INVALID;
-    Volume *v=mounted(handle);int rc=writable(v);if(rc)return rc;
+    /* Analysis computes a plan without writing. Execution requires
+     * a new plan on an exclusive writer mount. */
+    Volume *v=mounted(handle);if(!v)return IFS_FS_INVALID;
+    if(v->open||v->plan||cancel(v))return IFS_FS_BUSY;
+    int rc=0;
     if(generation==UINTPTR_MAX)return IFS_FS_BUSY;
     rc=audit(v,0);if(rc)return rc;
     Entry e;rc=resolve(v,path,&e);if(rc)return rc;
